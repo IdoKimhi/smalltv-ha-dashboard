@@ -44,15 +44,19 @@ actions:
     continue_on_error: true
   - variables:
       smalltv: >-
-        {% set wi_map = {'sunny':0,'clear-night':1,'partlycloudy':7,'rainy':3,'pouring':3,'lightning-rainy':4,'lightning':4,'snowy':5,'snowy-rainy':5,'windy':6,'windy-variant':6} -%}
+        {% set wi_map = {'sunny':0,'clear-night':1,'partlycloudy':7,'rainy':3,'pouring':3,'lightning-rainy':4,'lightning':4,'snowy':5,'snowy-rainy':5,'windy':2,'windy-variant':2} -%}
         {% set names = {'sunny':'Sunny','clear-night':'Clear','partlycloudy':'Partly cloudy','cloudy':'Cloudy','fog':'Fog','rainy':'Rain','pouring':'Heavy rain','lightning-rainy':'Storm','lightning':'Storm','snowy':'Snow','windy':'Windy'} -%}
         {% set w = states(wx) -%}
         {% set t_txt = (state_attr(wx,'temperature') | float(0) | round(0) | int) | string -%}
         {% set fcl = fc[wx].forecast if (fc is defined and fc is not none and wx in fc) else [] -%}
         {% set day = fcl[0] if fcl | length > 0 else {} -%}
-        {% set home = state_attr('climate.living_room','current_temperature') -%}
+        {#- Home temperature: the indoor sensor, or the AC's own reading if the sensor is unavailable. -#}
+        {% set home = states(indoor_temp) | float(none) -%}
+        {% set home = home if home is not none else state_attr('climate.living_room','current_temperature') -%}
         {% set h_txt = ((home | float(0) | round(0) | int) | string) if home is not none else '--' -%}
         {% set hum = state_attr(met,'humidity') -%}
+        {#- Indoor humidity: the theme shows it in turn with the outdoor one, on the TV's own clock. -#}
+        {% set hum_in = states(indoor_hum) | float(none) -%}
         {% set wind = state_attr(wx,'wind_speed') -%}
         {% set wind = wind if wind is not none else state_attr(met,'wind_speed') -%}
         {% set pp_raw = states(rain_pp) -%}
@@ -95,16 +99,30 @@ actions:
         {% set nas_used = states.sensor | selectattr('entity_id', 'search', '^' ~ nas_prefix) | selectattr('entity_id', 'search', '_disk_used$') | map(attribute='state') | map('float', none) | reject('none') | list -%}
         {% set nas_free = states(nas_prefix ~ '_disk_free') | float(none) -%}
         {% set nas_pct = ((nas_used | sum) / ((nas_used | sum) + nas_free) * 100) if (nas_used and nas_free is not none and (nas_used | sum) + nas_free > 0) else states(nas_prefix ~ '_disk_usage') | float(none) -%}
+        {#- Moon phase from the 29.53-day cycle since the new moon of 6 Jan 2000 18:14 UTC: 0 new ... 4 full ... 7 waning crescent.
+            Only on clear nights; -1 hides the moon. -#}
+        {% set moon_age = ((as_timestamp(now()) - 947182440) / 86400 / 29.530588853) % 1 -%}
+        {% set moon = ((moon_age * 8 + 0.5) | int) % 8 -%}
+        {#- The theme has no new-moon layer (it would be dark anyway): round it to the nearest crescent. -#}
+        {% set moon = (1 if moon_age < 0.5 else 7) if moon == 0 else moon -%}
+        {#- Night comes from the sun, not from the weather integration (some report 'sunny' after dark).
+            A clear night shows the moon; a partly cloudy night shows it behind a cloud. -#}
+        {% set night = is_state('sun.sun', 'below_horizon') -%}
+        {% set night_clear = w == 'clear-night' or (w == 'sunny' and night) -%}
+        {% set night_clouds = w == 'partlycloudy' and night -%}
         {{ {
           'wx': {
             't': t_txt,
             'h': h_txt,
-            'c': names.get(w, w | capitalize),
+            'c': 'Clear' if night_clear else names.get(w, w | capitalize),
             'hu': ((hum | float(0) | round(0) | int) ~ '%') if hum is not none else '--',
             'pp': pp_txt,
             'pph': pph,
+            'hin': ((hum_in | round(0) | int) | string) if hum_in is not none else '--',
             'w': ((wind | float(0) | round(0) | int) | string) if wind is not none else '--',
-            'wi': wi_map.get(w, 2)
+            'wi': 1 if night_clear or night_clouds else wi_map.get(w, 2),
+            'mp': moon if night_clear or night_clouds else -1,
+            'nc': 1 if night_clouds else 0
           },
           'pve': {
             'cpu': states('sensor.proxmox_package_id_0_temperature') | float(0) | round(0) | int,
@@ -137,6 +155,9 @@ actions:
 variables:
   wx: weather.home
   # Glances sensors of the NAS mount; every dataset below it (e.g. ..._nas_photos_*) is included
+  # The indoor temperature and humidity sensor
+  indoor_temp: sensor.YOUR_INDOOR_TEMPERATURE
+  indoor_hum: sensor.YOUR_INDOOR_HUMIDITY
   nas_prefix: sensor.proxmox_nas
   met: weather.forecast_home
   rain_pp: sensor.rain_probability_today

@@ -1,4 +1,5 @@
-// Renders the animated README previews with the device-exact renderer.
+// Renders the README animations of the spec 1 themes (Neon, Glance) with the studio's device-exact renderer.
+// The dashboard is spec 2 since 2.0: its frame strips come from ha-dashboard/pack.py (the firmware's renderer).
 // Run from the smalltv-studio root:  node my-themes/docs/render-gifs.mjs && python my-themes/docs/make-gifs.py
 // Writes raw RGBA frame strips to docs/frames/*.rgba; make-gifs.py turns them into GIFs.
 import { createServer } from 'vite';
@@ -18,9 +19,6 @@ const GLANCE = data({ wx: { t: 20, h: 25, wi: 0 }, pve: { cpu: 44, ram: 86, bk: 
 
 // [output name, package, sample data, seconds, frame step in ms]
 const clips = [
-  ['dashboard', 'ha-dashboard/ha-dashboard.stheme', SUNNY, 8, 250],
-  ['dashboard-smooth-storm', 'ha-dashboard/ha-dashboard-smooth.stheme', STORM, 6, 250],
-  ['dashboard-partly', 'ha-dashboard/ha-dashboard.stheme', PARTLY, 6, 250],
   ['neon', 'ha-neon/ha-neon.stheme', PARTLY, 6, 250],
   ['glance', 'ha-glance/ha-glance.stheme', GLANCE, 4, 250],
 ];
@@ -32,18 +30,4 @@ for (const [name, path, sample, seconds, step] of clips) {
   console.log(name, frames.length, 'frames');
 }
 
-// All eight weather icons side by side, each with its name, running at their real speeds.
-const { assets } = load('ha-dashboard/ha-dashboard.stheme'), dash = load('ha-dashboard/ha-dashboard.stheme').theme;
-const icons = dash.layers.filter(l => l.type === 'animation' && l.id.startsWith('wx-'));
-const sheet = {
-  spec: 1, theme: { id: 'icons', name: 'icons', author: 'x', version: '1' }, display: { width: 240, height: 240, background: '#000000' },
-  layers: icons.flatMap((l, i) => {
-    const x = 6 + (i % 4) * 58, y = 44 + Math.floor(i / 4) * 96;
-    return [{ ...l, x, y, bind: undefined }, { id: l.id + '-name', type: 'text', x: x + 24, y: y + 54, value: l.id.slice(3), size: 8, color: '#8AB4F8', anchor: 'top-center' }];
-  }),
-};
-const frames = [];
-for (let ms = 0; ms < 4000; ms += 125) frames.push(C.render(sheet, assets, null, ms));
-writeFileSync(new URL('icons.rgba', OUT), Buffer.concat(frames.map(f => Buffer.from(f.buffer))));
-console.log('icons', frames.length, 'frames');
 await vite.close();

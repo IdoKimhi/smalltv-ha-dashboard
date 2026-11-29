@@ -3,3 +3,5 @@ ha-dashboard/v1.*/
 *-source.zip
 docs/frames/
 personal/
+ha-dashboard/src-*/
+ha-dashboard/previews.json

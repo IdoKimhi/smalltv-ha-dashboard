@@ -1,6 +1,6 @@
 // Builds ha-glance.stheme: a high-contrast card layout focused on the Proxmox server.
 // Run from the smalltv-studio root:  node my-themes/ha-glance/build.mjs
-// The animated weather icons are taken from ../ha-dashboard/ha-dashboard.stheme, so build that first.
+// The animated weather icons come from this theme's own previous package (ha-glance.stheme).
 import { createServer } from 'vite';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -43,10 +43,12 @@ function canvas(w, h) {
   return g;
 }
 
-/* ---------- reuse the animated weather icons from ha-dashboard ---------- */
+/* ---------- the animated weather icons of ha-dashboard 1.x, kept in this theme's own package ----------
+ * ha-dashboard 2.0 is a spec 2 package with one grouped weather layer, so the icons are read from the
+ * previous ha-glance.stheme instead, which still holds all eight as separate animations. */
 const assets = new Map();
-const dashboard = C.unpack(readFileSync(new URL('../ha-dashboard/ha-dashboard.stheme', import.meta.url)));
-for (const [path, asset] of dashboard.assets) if (path.startsWith('anim/wx-')) assets.set(path, asset);
+const previous = C.unpack(readFileSync(new URL('./ha-glance.stheme', import.meta.url)));
+for (const [path, asset] of previous.assets) if (path.startsWith('anim/wx-')) assets.set(path, asset);
 // [wi index from Home Assistant, id, frames, fps], as in ha-dashboard.
 const weather = [[0, 'sunny', 8, 2], [1, 'night', 8, 2], [2, 'cloudy', 8, 2], [3, 'rain', 6, 4], [4, 'storm', 8, 4], [5, 'snow', 8, 3], [6, 'windy', 6, 3], [7, 'partly', 8, 2]];
 

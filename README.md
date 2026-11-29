@@ -47,34 +47,41 @@ No Home Assistant or home server? See [smalltv-clock-themes](https://github.com/
 | --- | --- | --- |
 | **Clock** | `HH:MM` with running seconds and the date | The TV's own clock (NTP) |
 | **Weather** | Animated icon, outdoor temperature, condition | `weather.home` |
-| **Home** | Indoor temperature next to a house icon | A climate entity's `current_temperature` |
-| **Details** | Humidity, chance of rain, wind | `weather.forecast_home`, a rain-probability sensor, the daily forecast |
-| **Proxmox** | CPU package temperature with a status dot, RAM and NAS usage bars | Glances sensors in Home Assistant |
+| **Home** | Indoor temperature next to a house icon | An indoor temperature sensor (falls back to a climate entity's `current_temperature`) |
+| **Details** | Humidity, chance of rain, wind. The humidity takes turns every 15 seconds: outdoor (blue droplet), then indoor (orange house) | `weather.forecast_home`, an indoor humidity sensor, a rain-probability sensor, the daily forecast |
+| **Proxmox** | CPU package temperature, RAM and NAS usage bars | Glances sensors in Home Assistant |
 
 Everything reacts to the data:
 
 - **Temperature color:** the outdoor temperature shifts from blue (cold) through cyan, yellow and orange to red (33° and up).
 - **Rain warning:** when rain is likely (50% or more), the rain icon and its percentage turn a stronger blue.
-- **CPU:** the reading turns red above 75°C, and the status dot switches from a slow green pulse to a faster red one.
+- **CPU:** the reading turns red above 75°C.
 - **Bars and percentages:** RAM turns red above 90%. NAS turns yellow above 80% and red above 90%.
 
 ### Animated weather icons
 
 <p align="center">
-  <img src="docs/icons.gif" alt="All eight weather icons animating" width="360" />
+  <img src="docs/dashboard-partly.gif" alt="Partly cloudy day" width="240" />
+  &nbsp;
+  <img src="docs/dashboard-night.gif" alt="Partly cloudy night: the moon behind a cloud" width="240" />
 </p>
 
-Eight conditions, each a small looping animation:
+Each condition is a small looping animation:
 - **Sunny:** a sun that sways gently.
-- **Night:** a moon with twinkling stars.
-- **Cloudy:** a drifting cloud.
+- **Cloudy** (also fog, wind and anything unknown): a drifting cloud.
 - **Rain:** falling drops.
 - **Storm:** rain with an occasional lightning flash.
 - **Snow:** falling flakes.
-- **Windy:** swaying gusts.
 - **Partly cloudy:** a cloud drifting in front of the sun.
+- **Night:** the **real moon phase**, with two twinkling stars. On a partly cloudy night a cloud drifts in front of it.
 
-The animations are deliberately slow (2–4 frames per second) so they don't pull your eye all day.
+<p align="center">
+  <img src="ha-dashboard/moons.png" alt="The eight moon phases, new moon first" width="560" />
+</p>
+
+The TV works out the moon's age itself (smalltv-mod's `time.moon`), so the phase is right without any data from Home Assistant. Home Assistant only says whether it is night: it uses `sun.sun`, because some weather integrations keep reporting `sunny` after dark.
+
+The animations are deliberately slow (1–4 frames per second) so they don't pull your eye all day. [`ha-dashboard/frames.png`](ha-dashboard/frames.png) shows every frame of every weather.
 
 ---
 
@@ -105,7 +112,7 @@ A smalltv-mod theme can poll JSON over HTTP, but it **can't send an `Authorizati
 flowchart LR
     subgraph HA["Home Assistant"]
         W["weather.home<br/>weather.forecast_home"]
-        CL["climate entity<br/>(indoor temp)"]
+        CL["indoor sensor<br/>(temp, humidity)"]
         GL["Glances sensors<br/>(Proxmox)"]
         A["Automation<br/>every 30 s"]
         SC["shell_command<br/>smalltv_json"]
@@ -128,10 +135,10 @@ Why it's split up this way:
 
 ## Requirements
 
-- A GeekMagic SmallTV (Pro) flashed with **[smalltv-mod](https://github.com/giovi321/smalltv-mod)**, which installs `.stheme` packages.
+- A GeekMagic SmallTV (Pro) flashed with **[smalltv-mod](https://github.com/giovi321/smalltv-mod) 3.9.0 or later**. The dashboard is a theme spec 2 package, and older firmware refuses it. HA Neon and HA Glance are spec 1 and install on any version with themes.
 - **Home Assistant**. Tested on the Docker container (`ghcr.io/home-assistant/home-assistant:stable`, host networking); HA OS works the same way.
 - For the Proxmox section: the **[Glances integration](https://www.home-assistant.io/integrations/glances/)** in Home Assistant, pointed at Glances running on the Proxmox host.
-- A `weather.*` entity (for example **Met.no**) and, optionally, a climate or temperature entity for indoors.
+- A `weather.*` entity (for example **Met.no**) and, optionally, an indoor temperature and humidity sensor (or a climate entity).
 
 ---
 
@@ -193,8 +200,8 @@ http://<home-assistant-ip>:8123/local/smalltv.json
 You should see something like:
 
 ```json
-{"wx":{"t":"20","h":"25","c":"Sunny","hu":"77%","pp":"0%","pph":0,"w":"8","wi":0},
- "pve":{"cpu":43,"ram":86,"bk":82,"tl":2,"hl":2}}
+{"wx":{"t":"20","h":"25","c":"Sunny","hu":"77%","hin":"52","pp":"0%","pph":0,"w":"8","wi":0,"mp":-1,"nc":0},
+ "pve":{"cpu":43,"ram":86,"bk":82,"nas":40,"tl":2,"hl":2}}
 ```
 
 ### 4. Install the theme on the TV
@@ -210,25 +217,26 @@ Then pick one of:
 
 ## The JSON the TV reads
 
-The dashboard reads 13 fields from two groups. Values are pre-formatted strings or plain integers.
+The dashboard reads 14 fields from two groups. Values are pre-formatted strings or plain integers.
 
 | Field | Example | Used for |
 | --- | --- | --- |
 | `wx.t` | `"20"` | Outdoor temperature (also drives its color) |
 | `wx.h` | `"25"` | Indoor temperature, or `"--"` when unavailable |
 | `wx.c` | `"Partly cloudy"` | Condition text |
-| `wx.hu` | `"77%"` | Humidity |
+| `wx.hu` | `"77%"` | Outdoor humidity |
+| `wx.hin` | `"52"` | Indoor humidity, or `"--"` when unavailable |
 | `wx.pp` | `"20%"` / `"1.5mm"` | Chance of rain (falls back to the forecast amount) |
 | `wx.pph` | `0` / `1` | 1 = rain likely: darker blue rain icon and text |
 | `wx.w` | `"8"` | Wind speed |
 | `wx.wi` | `0`–`7` | Which weather icon is shown (table below) |
+| `wx.nc` | `0` / `1` | 1 = a partly cloudy night: a cloud drifts in front of the moon |
 | `pve.cpu` | `43` | CPU package temperature in °C |
 | `pve.ram` | `86` | RAM usage % (bar and text) |
 | `pve.nas` | `40` | NAS usage % across all its ZFS datasets (bar and text) |
 | `pve.tl` | `2` | Number of characters in `wx.t`, used to place its `°` |
-| `pve.hl` | `2` | Number of characters in `wx.h`, used to place its `°` |
 
-The automation also writes `pve.bk` (backup disk usage %), which HA Neon still uses for its third gauge.
+The automation also writes `pve.bk` (backup disk usage %), which HA Neon still uses for its third gauge, `pve.hl` (the length of `wx.h`), and `wx.mp` (the moon phase 0–7, or -1), which 1.x versions of the dashboard used.
 
 ### How the NAS percentage is calculated
 
@@ -248,12 +256,11 @@ If those sensors aren't found, it falls back to the mount's own `…_disk_usage`
 | `wx.wi` | Icon | Home Assistant weather states |
 | --- | --- | --- |
 | 0 | sunny | `sunny` |
-| 1 | night | `clear-night` |
-| 2 | cloudy | `cloudy`, `fog`, anything unknown |
+| 1 | night (moon phase) | `clear-night`, and `sunny` or `partlycloudy` while `sun.sun` is below the horizon |
+| 2 | cloudy | `cloudy`, `fog`, `windy`, `windy-variant`, anything unknown |
 | 3 | rain | `rainy`, `pouring` |
 | 4 | storm | `lightning`, `lightning-rainy` |
 | 5 | snow | `snowy`, `snowy-rainy` |
-| 6 | windy | `windy`, `windy-variant` |
 | 7 | partly | `partlycloudy` |
 
 ---
@@ -267,7 +274,7 @@ Everything setup-specific lives in the automation and in the data URL. The repo 
 | Weather entity | `wx: weather.home` | Your weather entity |
 | Humidity / wind fallback | `met: weather.forecast_home` | Another weather entity, or the same one |
 | Rain probability | `rain_pp: sensor.rain_probability_today` | Any % sensor; if it doesn't exist, the forecast is used |
-| Indoor temperature | `climate.living_room` → `current_temperature` | Any climate entity, or replace with `states('sensor.your_temp')` |
+| Indoor temperature and humidity | `indoor_temp: sensor.YOUR_INDOOR_TEMPERATURE`, `indoor_hum: sensor.YOUR_INDOOR_HUMIDITY` (bottom of the automation) | Your sensors. Without a temperature sensor, the automation falls back to `climate.living_room` → `current_temperature` |
 | Proxmox sensors | `sensor.proxmox_package_id_0_temperature`, `sensor.proxmox_memory_usage`, `sensor.proxmox_backup_disk_usage` (Glances) | Your Glances entity IDs (the Glances integration names them after the host, e.g. `sensor.<host_ip>_memory_usage`) |
 | NAS sensors | `nas_prefix: sensor.proxmox_nas` (bottom of the automation) | The Glances entity ID prefix of your NAS mount, e.g. `sensor.<host_ip>_nas` for a mount at `/nas` |
 | Data URL in the theme | `http://YOUR-HA-IP:8123/local/smalltv.json` | Your Home Assistant address |
@@ -286,24 +293,36 @@ The easiest way to find entity IDs is **Developer tools → States**. To test a 
 
 ## How the theme is built (the tricks)
 
-The smalltv-mod theme format is deliberately small. It supports text, images, animations, rectangles, circles and lines (32 layers at most), up to 4 JSON data sources, and *bindings* that map a numeric field onto a position, size or color. These are the workarounds behind this dashboard:
+The smalltv-mod theme format is deliberately small: text, images, animations and simple shapes (32 layers at most), up to 4 JSON data sources, and *bindings* that map one number onto a position, size, color or animation frame. Version 2.0 uses **theme spec 2** (smalltv-mod 3.9.0+), which removed most of the workarounds the 1.x versions needed. The dashboard went from 32 layers and 606 KB to 22 layers and about 55 KB.
 
-### Switching icons with off-screen positions
+### One weather layer, picture picked by the data
 
-Images can't be swapped by data, so all eight animated weather icons are in the theme at once. Each one has two step-shaped position bindings on `wx.wi`:
-- `x` jumps off-screen when the value is **above** its index.
-- `y` jumps off-screen when the value is **below** it.
-
-Only the icon whose index equals `wx.wi` lands on screen.
+All the weather animations live in one animation layer, 16 frames per weather. A `frame` binding with `group` picks the weather from `wx.wi`, and that group of frames then plays as an ordinary animation:
 
 ```json
-"bind": {
-  "x": { "source": "wx.wi", "input": [3.5, 3.51], "output": [14, 300] },
-  "y": { "source": "wx.wi", "input": [2.49, 2.5], "output": [300, 76] }
-}
+"bind": { "frame": { "source": "wx.wi", "group": 16,
+  "stops": [{ "at": 0, "frame": 1 }, { "at": 2, "frame": 0 }, { "at": 3, "frame": 2 }, ...] } }
 ```
 
-The same trick switches the red/green status pulse and the "rain likely" icon.
+Group 0 is the plain cloud, so that is what shows before the first fetch. (1.x had one layer per weather, each with two step bindings that sent it off-screen unless `wx.wi` matched.)
+
+### The moon from the TV's own clock
+
+The moon layer has eight phases of two frames each (the stars twinkle in turn). Its frame binding reads the built-in `time.moon`, the moon's age in days, which the TV computes without any network. A `show` rule hides it unless it is night (`wx.wi` is 1):
+
+```json
+"bind": { "frame": { "source": "time.moon", "group": 2,
+  "stops": [{ "at": 0, "frame": 0 }, { "at": 2, "frame": 1 }, { "at": 6, "frame": 2 }, ...] } },
+"show": [{ "source": "wx.wi", "in": [[1, 1]] }]
+```
+
+### Humidity that takes turns on the TV
+
+The outdoor and indoor humidity have their own layers, and `show` rules on the clock swap them: outdoor for seconds 0–14 of every 30, indoor for 15–29. The indoor icon is an opaque image that covers the outdoor droplet in the background. The switch is exact to the second, and Home Assistant only has to send both values.
+
+```json
+"show": [{ "source": "time.second", "every": 30, "in": [[15, 29]] }]
+```
 
 ### A degree sign the font doesn't have
 
@@ -315,7 +334,7 @@ The device font is the classic 5×7 Adafruit GFX font, printable ASCII only, so 
 
 ### One baked background
 
-Static parts are drawn once into a single 240×240 background image to stay under the 32-layer limit:
+Static parts are drawn once into a single 240×240 background image:
 - the gradients and divider lines;
 - the Proxmox band;
 - the small icons;
@@ -361,7 +380,10 @@ That automation calls the Glances REST API on the Proxmox host directly (`/api/4
 
 ## Rebuilding the themes
 
-Every `.stheme` here is generated by its `build.mjs`. The build scripts draw the pixel-art icons, assemble the manifest, then validate and pack it with **smalltv-studio's own core**, the same code that is checked byte-for-byte against the firmware's packer. They also render the preview PNGs.
+Every `.stheme` here is generated by a script. The scripts draw the pixel-art icons and assemble the manifest.
+
+- **HA Neon and HA Glance** (spec 1) are validated and packed with **smalltv-studio's own core**, which is checked byte for byte against the firmware's packer.
+- **The dashboard** (spec 2) is built in two steps. `build.mjs` writes a source folder per bar style (`src-segmented/`, `src-smooth/`: `theme.json` plus PNGs). [`pack.py`](ha-dashboard/pack.py) then packs and validates them with **smalltv-mod's own packer** (STI2 images) and renders the previews and README animations with the **firmware's renderer**.
 
 1. Clone smalltv-studio and install its dependencies:
 
@@ -377,19 +399,19 @@ Every `.stheme` here is generated by its `build.mjs`. The build scripts draw the
    git clone https://github.com/IdoKimhi/smalltv-ha-dashboard.git my-themes
    ```
 
-3. Build, from the smalltv-studio root:
-
-   ```bash
-   node my-themes/ha-dashboard/build.mjs
-   ```
-
-   To point the themes at a different Home Assistant address:
+3. Build the dashboard's source folders, from the smalltv-studio root. `DATA_URL` sets your Home Assistant address:
 
    ```bash
    DATA_URL=http://192.168.1.50:8123/local/smalltv.json node my-themes/ha-dashboard/build.mjs
    ```
 
-   The other themes and the README animations build the same way:
+4. Pack them. This needs a checkout of [smalltv-mod](https://github.com/giovi321/smalltv-mod) with its theme tools set up: Python 3.10+, Pillow and a C++ compiler (on Windows, run it in WSL). Its docs explain the setup under "Create a source theme".
+
+   ```bash
+   python3 my-themes/ha-dashboard/pack.py path/to/smalltv-mod
+   ```
+
+5. The other themes and the README animations:
 
    ```bash
    node my-themes/ha-neon/build.mjs
@@ -407,9 +429,7 @@ Every `.stheme` here is generated by its `build.mjs`. The build scripts draw the
    python my-themes/docs/make-gifs.py
    ```
 
-`ha-glance` reuses the weather icons from `ha-dashboard/ha-dashboard.stheme`, so build the dashboard first. The GIFs need Pillow (`pip install pillow`).
-
-Each build also writes a `*-source.zip` (`theme.json` plus PNGs), which smalltv-studio and the firmware's `tools/smalltv_theme.py` can import.
+`ha-glance` reads its weather icons from its own previous package (the eight separate animations of dashboard 1.x). Run `pack.py` before `make-gifs.py`: it writes the dashboard's frame strips. The GIFs need Pillow (`pip install pillow`).
 
 ---
 
@@ -424,6 +444,8 @@ Each build also writes a `*-source.zip` (`theme.json` plus PNGs), which smalltv-
 | One field shows `--` (e.g. indoor temp) | That entity is unavailable or has no such attribute. Test it in **Developer tools → Template**. |
 | HA Glance server cards show `--` | HA can't reach Glances. From the host, run `docker exec homeassistant python3 -c "import urllib.request;print(urllib.request.urlopen('http://<proxmox>:61208/api/4/uptime').read())"`. |
 | Wrong weather icon | Your weather integration uses a state that isn't in the `wi_map`. Add it to the map in the automation. |
+| The TV refuses the dashboard ("Invalid or truncated .stheme package" or `needs "spec": 2`) | The firmware is older than 3.9.0. Update smalltv-mod from its System tab. |
+| Indoor humidity shows `--` | `indoor_hum` doesn't point at a working sensor. The outdoor humidity is unaffected. |
 
 ---
 
@@ -431,6 +453,10 @@ Each build also writes a `*-source.zip` (`theme.json` plus PNGs), which smalltv-
 
 | Version | Changes |
 | --- | --- |
+| 2.0 | **Theme spec 2** (smalltv-mod 3.9.0+): one weather layer whose picture group follows the data, the moon phase from the TV's own clock (the new moon is back), and humidity that takes turns on the TV. 22 layers instead of 32, about 55 KB instead of 606 KB. Packed and previewed with the firmware's own tools |
+| 1.8 | Home temperature from an indoor sensor; outdoor and indoor humidity take turns, with a house-and-droplet icon for indoors |
+| 1.7 | On a partly cloudy night, the moon shows behind a drifting cloud; night is taken from `sun.sun`, since some weather integrations report `sunny` after dark |
+| 1.6 | The real moon phase on clear nights (eight phases), in place of the generic moon. The windy icon is gone (it now shows as the cloud) |
 | 1.5 | The backup bar becomes a **NAS** bar: usage across every ZFS dataset under the NAS mount |
 | 1.4 | The sun sways instead of spinning; home icon back to 24px; home temperature at size 20, aligned with the outdoor reading |
 | 1.3 | Smooth-bar variant; calmer animations (half speed, 1px cloud drift, single lightning flash); larger home icon and temperature |
@@ -443,6 +469,7 @@ Each build also writes a `*-source.zip` (`theme.json` plus PNGs), which smalltv-
 ## Credits
 
 - **[smalltv-mod](https://github.com/giovi321/smalltv-mod)**: the custom firmware and the `.stheme` format.
-- **[smalltv-studio](https://github.com/giovi321/smalltv-studio)**: the theme editor whose core packs, validates and renders these themes.
+- **[smalltv-studio](https://github.com/giovi321/smalltv-studio)**: the theme editor whose core packs, validates and renders the spec 1 themes, and renders the dashboard's background labels.
+- smalltv-mod's **theme tools** (`tools/theme_pack.py`, the native validator and renderer) pack, check and preview the spec 2 dashboard.
 - The text is drawn with the classic **Adafruit GFX** 5×7 bitmap font used by the firmware (BSD license, see smalltv-studio's `src/core/FONT-LICENSE.txt`).
 - Not affiliated with GeekMagic.
